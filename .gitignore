@@ -1,0 +1,11 @@
+bin/
+obj/
+node_modules/
+server/wwwroot/
+*.db
+*.db-*
+*.user
+.vs/
+.env*
+playwright-report/
+test-results/

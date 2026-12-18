@@ -1,0 +1,66 @@
+import { test, expect, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+
+async function join(page: Page, handle: string) {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByText('New to Posterrr? Create account').click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel('Handle').fill(handle)
+  await form.getByLabel('Password').fill(`Aa1!${randomUUID()}`)
+  await form.getByRole('button', { name: 'Create account' }).click()
+  await expect(form).toBeHidden()
+}
+
+test('downvotes persist, switch, and undo without changing another account', async ({ page, browser }) => {
+  await join(page, 'first_voter')
+  const text = 'A post with independent votes'
+  await page.getByLabel('Write a post').fill(text)
+  await page.getByRole('button', { name: 'Post', exact: true }).click()
+  const post = page.getByRole('article').filter({ hasText: text })
+  const down = post.getByLabel('Downvote')
+  const up = post.getByLabel('Upvote')
+  await down.click()
+  await expect(down).toHaveText('1')
+  await post.getByLabel('Bookmark').click()
+  await expect(post.getByLabel('Bookmark')).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(down).toHaveAttribute('aria-pressed', 'true')
+
+  const other = await browser.newPage()
+  await join(other, 'second_voter')
+  const second = other.getByRole('article').filter({ hasText: text })
+  await expect(second.getByLabel('Bookmark')).toHaveAttribute('aria-pressed', 'false')
+  await second.getByLabel('Downvote').click()
+  await expect(second.getByLabel('Downvote')).toHaveText('2')
+  await other.close()
+
+  await up.click()
+  await expect(up).toHaveText('1')
+  await expect(down).toHaveText('1')
+  await up.click()
+  await expect(up).toHaveText('0')
+  await page.getByRole('link', { name: 'Bookmarks' }).click()
+  await expect(post).toBeVisible()
+  await post.getByLabel('Bookmark').click()
+  await expect(post).toHaveCount(0)
+})
+
+test('mobile profile, search and conversations', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await join(page, 'reader')
+  await page.getByRole('link', { name: 'Profile', exact: true }).click()
+  await page.getByText('Edit profile').click()
+  await page.getByLabel('Display name').fill('River')
+  await page.getByText('Save changes').click()
+  await expect(page.getByRole('main').getByText('River', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Explore' }).click()
+  await page.getByRole('searchbox').fill('#illustration')
+  await page.getByRole('searchbox').press('Enter')
+  await expect(page.getByRole('article')).toHaveCount(2)
+  await page.getByLabel('Open replies').first().click()
+  await page.getByLabel('Write a reply').fill('Beautiful palette!')
+  await page.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(page.getByRole('article').filter({ hasText: 'Beautiful palette!' })).toContainText('River')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+})
